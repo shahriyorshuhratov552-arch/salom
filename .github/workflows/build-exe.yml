@@ -1,0 +1,56 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]          # pushing a tag like v1.0.0 also creates a Release
+  pull_request:
+  workflow_dispatch:      # adds a manual "Run workflow" button
+
+permissions:
+  contents: write         # needed to attach the .exe to a Release
+
+env:
+  ENTRY_POINT: main.py    # <- your script
+  APP_NAME: MyApp         # <- name of the resulting .exe
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if (Test-Path requirements.txt) { pip install -r requirements.txt }
+          pip install pyinstaller
+
+      - name: Build EXE
+        shell: pwsh
+        run: |
+          # --onefile   : a single .exe
+          # --noconsole : no console window (remove it for CLI apps)
+          # --icon app.ico : add this to set an icon
+          pyinstaller --onefile --noconsole --name "$env:APP_NAME" "$env:ENTRY_POINT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-windows
+          path: dist/${{ env.APP_NAME }}.exe
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/${{ env.APP_NAME }}.exe
