@@ -1,0 +1,70 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]          # v1.0.0 kabi teg push qilinsa, Release ham yaratiladi
+  workflow_dispatch:      # "Run workflow" tugmasi
+
+permissions:
+  contents: write
+
+env:
+  APP_NAME: WarZone3D
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unpack project
+        shell: pwsh
+        run: |
+          # O'yin repoda zip ichida turibdi — shuning uchun avval ochamiz.
+          # Agar keyinchalik fayllarni zip'siz yuklasangiz, bu qadam o'zi o'tkazib yuboriladi.
+          if (Test-Path python/war_zone_3d.py) {
+            New-Item -ItemType Junction -Path game -Target . | Out-Null
+          } else {
+            $zip = Get-ChildItem -Filter *.zip | Select-Object -First 1
+            if (-not $zip) { throw "Repoda .zip ham, python/war_zone_3d.py ham topilmadi" }
+            Expand-Archive -Path $zip.FullName -DestinationPath game
+          }
+          Get-ChildItem game/python
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r game/python/requirements.txt
+          pip install pyinstaller
+
+      - name: Build EXE
+        shell: pwsh
+        working-directory: game/python
+        run: |
+          pyinstaller --onefile --windowed `
+            --name "$env:APP_NAME" `
+            --collect-all ursina `
+            --collect-all panda3d `
+            --collect-all pygame `
+            war_zone_3d.py
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APP_NAME }}-windows
+          path: game/python/dist/${{ env.APP_NAME }}.exe
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: game/python/dist/${{ env.APP_NAME }}.exe
